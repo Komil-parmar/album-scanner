@@ -14,7 +14,7 @@ In the app's Export sheet, switch on **Include full camera frames** before downl
 
 ## Where the models disagree
 
-The comparison also writes `results\disagree.html`: the photos where the models' corners are furthest apart, with every model's outline in its own colour ("+ edge refine" variants dashed in the same colour). Use the **Models** panel to show or hide any model; the ranking updates to the models you have switched on. To see every photo, not just the marked ones, run `2-compare.bat --all`. Rebuild the page alone with `python disagree.py`.
+The comparison also writes `results\disagree.html`: the photos where the models' corners are furthest apart, with every model's outline in its own colour ("+ edge refine" variants dashed in the same colour). Use the **Models** panel to show or hide any model; the ranking updates to the models you have switched on. To see every photo, not just the marked ones, run `2-compare.bat --all`. If a run was stopped partway, `2-compare.bat --all --finished` builds the pages from the photos that already have every result. Rebuild the page alone with `python disagree.py`.
 
 ## Reading the report
 

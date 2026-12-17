@@ -284,6 +284,13 @@ def main():
 
     cache_file = os.path.join(OUT, 'cache.json')
     cache = json.load(open(cache_file)) if os.path.exists(cache_file) else {}
+    if '--finished' in sys.argv:  # only photos every model has already been run on (e.g. after a stopped run)
+        def done(f):
+            pf = photo_path(PHOTOS, f); c = cache.get(f'{f}|{os.path.getsize(pf)}|{os.path.getmtime(pf)}', {})
+            return all(m[0] in c for m in methods)
+        files = [f for f in files if done(f)]
+        print(f'Using the {len(files)} photos that already have results from every model.')
+        if not files: return
     preds = {}  # file -> method -> (quad in WORK coords or None, ms)
     imgs = {}
     jobs = []
