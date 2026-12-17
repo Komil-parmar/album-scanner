@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mark photo corners</title>
+<style>
+:root{--acc:#34d399;--dim:#98a1ad}
+html,body{margin:0;height:100%;background:#0e1013;color:#eef1f5;font:14px system-ui,Segoe UI,sans-serif;overflow:hidden}
+header{display:flex;gap:14px;align-items:center;padding:9px 14px;background:#171a1f;border-bottom:1px solid #2b313a}
+header b{font-size:15px}
+#name{color:var(--dim);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#prog{white-space:nowrap}
+button{font:inherit;color:inherit;background:#1f242b;border:1px solid #2b313a;border-radius:9px;padding:6px 11px;cursor:pointer}
+button.pri{background:var(--acc);color:#04201a;border-color:var(--acc);font-weight:700}
+kbd{background:#1f242b;border:1px solid #2b313a;border-radius:4px;padding:0 4px;font:12px monospace}
+#wrap{position:absolute;inset:50px 0 40px 0}
+#cv{width:100%;height:100%;display:block;cursor:crosshair}
+#loupe{position:fixed;width:220px;height:220px;border-radius:50%;border:3px solid var(--acc);pointer-events:none;display:none;box-shadow:0 4px 18px #000b}
+footer{position:fixed;left:0;right:0;bottom:0;height:40px;display:flex;align-items:center;justify-content:center;gap:16px;color:var(--dim);background:#171a1f;border-top:1px solid #2b313a;font-size:13px}
+#hint{position:fixed;left:50%;top:62px;transform:translateX(-50%);background:#000c;padding:7px 14px;border-radius:16px;pointer-events:none}
+</style>
+</head>
+<body>
+<header>
+  <b>Mark photo corners</b>
+  <span id="name"></span>
+  <span id="prog"></span>
+  <button id="prev">◀ Prev</button>
+  <button id="clear">Clear</button>
+  <button id="skip">No photo here</button>
+  <button id="next" class="pri">Save &amp; next ▶</button>
+</header>
+<div id="wrap"><canvas id="cv"></canvas></div>
+<canvas id="loupe" width="440" height="440"></canvas>
+<div id="hint"></div>
+<footer>
+  Click the 4 corners of the <b>&nbsp;photo itself&nbsp;</b> (not the album sleeve). Any order. Drag a dot to fix it.
+  If a corner is hidden, click where it would be. <kbd>Enter</kbd> save &amp; next · <kbd>←</kbd> back · <kbd>Backspace</kbd> undo dot
+</footer>
+<script>
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d'), loupe = document.getElementById('loupe'), lx = loupe.getContext('2d');
+let files = [], truth = {}, i = 0, img = null, pts = [], view = { s: 1, ox: 0, oy: 0 }, drag = -1, mouse = null;
+const $ = (s) => document.querySelector(s);
+
+async function init() {
+  const st = await (await fetch('/api/state')).json();
+  files = st.files; truth = st.truth;
+  if (!files.length) { $('#hint').textContent = 'No photos yet. Put your test shots in the bench\\photos folder, then reload this page.'; return; }
+  i = files.findIndex((f) => !(f in truth)); if (i < 0) i = 0;
+  open(i);
+}
+function open(k) {
+  i = Math.max(0, Math.min(files.length - 1, k));
+  pts = truth[files[i]] ? truth[files[i]].map((p) => p.slice()) : [];
+  img = new Image();
+  img.onload = () => { layout(); draw(); };
+  img.src = '/photo/' + encodeURIComponent(files[i]);
+  $('#name').textContent = files[i];
+  updateProg();
+}
+function updateProg() {
+  const n = files.filter((f) => f in truth).length;
+  $('#prog').textContent = `${i + 1} / ${files.length}  ·  ${n} marked`;
+  $('#hint').style.display = pts.length < 4 ? '' : 'none';
+  $('#hint').textContent = pts.length < 4 ? `Click corner ${pts.length + 1} of 4` : '';
+}
+function layout() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = r.width * d; cv.height = r.height * d;
+  if (!img || !img.naturalWidth) return;
+  const s = Math.min(cv.width / img.naturalWidth, cv.height / img.naturalHeight) * 0.96;
+  view = { s, ox: (cv.width - img.naturalWidth * s) / 2, oy: (cv.height - img.naturalHeight * s) / 2 };
+}
+const toImg = (e) => { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; return [((e.clientX - r.left) * d - view.ox) / view.s, ((e.clientY - r.top) * d - view.oy) / view.s]; };
+const toScr = (p) => [p[0] * view.s + view.ox, p[1] * view.s + view.oy];
+function ordered(q) { // clockwise from top-left, so the outline draws correctly
+  if (q.length < 4) return q;
+  const c = [q.reduce((s, p) => s + p[0], 0) / 4, q.reduce((s, p) => s + p[1], 0) / 4];
+  const o = q.slice().sort((a, b) => Math.atan2(a[1] - c[1], a[0] - c[0]) - Math.atan2(b[1] - c[1], b[0] - c[0]));
+  let k = 0; o.forEach((p, j) => { if (p[0] + p[1] < o[k][0] + o[k][1]) k = j; });
+  return o.slice(k).concat(o.slice(0, k));
+}
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!img || !img.naturalWidth) return;
+  ctx.drawImage(img, view.ox, view.oy, img.naturalWidth * view.s, img.naturalHeight * view.s);
+  const q = ordered(pts).map(toScr), d = devicePixelRatio || 1;
+  ctx.lineWidth = 2 * d; ctx.strokeStyle = '#34d399';
+  if (q.length > 1) { ctx.beginPath(); q.forEach((p, j) => (j ? ctx.lineTo(...p) : ctx.moveTo(...p))); if (q.length === 4) ctx.closePath(); ctx.stroke(); }
+  pts.map(toScr).forEach((p) => { ctx.beginPath(); ctx.arc(p[0], p[1], 6 * d, 0, 7); ctx.fillStyle = '#34d399'; ctx.fill(); ctx.strokeStyle = '#04201a'; ctx.stroke(); });
+}
+function drawLoupe(e) {
+  if (!img || !img.naturalWidth) return;
+  const p = drag >= 0 ? pts[drag] : toImg(e), R = 26, W = loupe.width;
+  lx.save(); lx.clearRect(0, 0, W, W); lx.beginPath(); lx.arc(W / 2, W / 2, W / 2, 0, 7); lx.clip();
+  lx.fillStyle = '#000'; lx.fillRect(0, 0, W, W); lx.imageSmoothingEnabled = false;
+  lx.drawImage(img, p[0] - R, p[1] - R, 2 * R, 2 * R, 0, 0, W, W);
+  lx.strokeStyle = '#fff'; lx.lineWidth = 1.5; lx.beginPath(); lx.moveTo(W / 2 - 16, W / 2); lx.lineTo(W / 2 + 16, W / 2); lx.moveTo(W / 2, W / 2 - 16); lx.lineTo(W / 2, W / 2 + 16); lx.stroke(); lx.restore();
+  const right = e.clientX > innerWidth / 2;
+  loupe.style.left = (right ? 20 : innerWidth - 240) + 'px'; loupe.style.top = '64px'; loupe.style.display = 'block';
+}
+function hit(e) {
+  const m = toScr(toImg(e)), d = devicePixelRatio || 1;
+  let best = -1, bd = 14 * d;
+  pts.forEach((p, j) => { const s = toScr(p), dd = Math.hypot(s[0] - m[0], s[1] - m[1]); if (dd < bd) { bd = dd; best = j; } });
+  return best;
+}
+cv.addEventListener('mousedown', (e) => {
+  const h = hit(e);
+  if (h >= 0) { drag = h; return; }
+  if (pts.length < 4) { const p = toImg(e); if (p[0] >= -50 && p[1] >= -50 && p[0] <= img.naturalWidth + 50 && p[1] <= img.naturalHeight + 50) { pts.push(p); updateProg(); draw(); } }
+});
+addEventListener('mousemove', (e) => {
+  if (drag >= 0) { pts[drag] = toImg(e); draw(); }
+  if (e.target === cv) drawLoupe(e); else loupe.style.display = 'none';
+});
+addEventListener('mouseup', () => { drag = -1; });
+cv.addEventListener('mouseleave', () => { if (drag < 0) loupe.style.display = 'none'; });
+async function save(corners) {
+  const r = await fetch('/api/mark', { method: 'POST', body: JSON.stringify({ name: files[i], corners }) });
+  if (!r.ok) { alert('Could not save'); return false; }
+  if (corners) truth[files[i]] = corners; else delete truth[files[i]];
+  return true;
+}
+async function next() {
+  if (pts.length && pts.length < 4) { $('#hint').textContent = 'Place all 4 corners first (or Clear)'; return; }
+  if (pts.length === 4 && !(await save(ordered(pts).map((p) => [+p[0].toFixed(2), +p[1].toFixed(2)])))) return;
+  if (i < files.length - 1) open(i + 1); else { updateProg(); $('#hint').style.display = ''; $('#hint').textContent = 'All done. You can close this tab and run compare.bat.'; }
+}
+$('#next').onclick = next;
+$('#prev').onclick = () => open(i - 1);
+$('#clear').onclick = async () => { pts = []; await save(null); updateProg(); draw(); };
+$('#skip').onclick = async () => { pts = []; await save(null); if (i < files.length - 1) open(i + 1); };
+addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); next(); }
+  else if (e.key === 'ArrowLeft') open(i - 1);
+  else if (e.key === 'Backspace') { pts.pop(); updateProg(); draw(); }
+});
+addEventListener('resize', () => { layout(); draw(); });
+init();
+</script>
+</body>
+</html>
