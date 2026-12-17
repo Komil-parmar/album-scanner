@@ -4,3 +4,4 @@ photos/
 results/
 truth.json
 upright/
+__pycache__/
