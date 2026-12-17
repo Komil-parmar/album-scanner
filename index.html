@@ -185,6 +185,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
   <div id="expInfo" style="color:var(--dim)"></div>
   <div class="row"><label>Batch size<small>Smaller batches use less phone memory</small></label>
     <select id="expBatch"><option>10</option><option selected>20</option><option>40</option></select></div>
+  <div class="row"><label>Include full camera frames<small>ZIP only. Adds each uncropped camera shot and its corners (folder “originals”), so corners can be checked or moved outward on the laptop. About 2× larger.</small></label><input type="checkbox" id="expFrames"></div>
   <div class="prog"><i id="expProg"></i></div>
   <div id="expMsg" style="min-height:20px"></div>
   <button id="expRender" class="pri">Prepare next batch</button>

@@ -1,7 +1,7 @@
 """Mark the true corners of the photo in each test shot. Saves bench/truth.json.
 Run mark.bat (or: python mark.py) and use the page that opens."""
 import json, os, sys, threading, webbrowser, mimetypes
-from bench_files import unpack_zips, list_photos, photo_path
+from bench_files import unpack_zips, list_photos, photo_path, app_corners
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import unquote
 
@@ -27,7 +27,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, open(os.path.join(HERE, 'mark.html'), 'rb').read(), 'text/html; charset=utf-8')
         if p == '/api/state':
             unpack_zips(PHOTOS)
-            return self.send(200, {'files': list_photos(PHOTOS), 'truth': load()})
+            return self.send(200, {'files': list_photos(PHOTOS), 'truth': load(), 'app': app_corners(PHOTOS)})
         if p.startswith('/photo/'):
             f = photo_path(PHOTOS, p[7:])
             if not f:

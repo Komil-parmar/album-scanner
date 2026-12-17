@@ -1,7 +1,7 @@
 // Offline support. The big scanner engine (opencv.js) is served from the cache; the app's own
 // small files are fetched fresh when online (falling back to the cache offline), so updates
 // reach the phone on the next open instead of being stuck on the first version forever.
-const V = 'albumscan-v3';
+const V = 'albumscan-v4';
 const FILES = ['./', 'index.html', 'app.js', 'detect.js', 'opencv.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 const CACHE_FIRST = /opencv\.js$|\.png$|\.svg$/;
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });

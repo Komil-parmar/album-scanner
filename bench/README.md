@@ -8,6 +8,14 @@ A test kit that runs 13 open-source corner/outline models, plus the app's curren
 2. **Mark the true corners.** Double-click `1-mark-corners.bat`. A page opens. For each shot, click the 4 corners of the **photo you were aiming at** (not the plastic sleeve). Press Enter for the next one. It takes about 10 seconds a photo. With several batches, pick one from the folder menu at the top; you don't have to mark them all.
 3. **Run the comparison.** Double-click `2-compare.bat`. The first run takes about a minute per photo because the largest models are slow on a CPU. Only the photos you marked are compared (add `--all` to include the rest). Later runs reuse the results. A report opens in the browser, and `results\summary.json` holds the same scores as plain numbers.
 
+## Full camera frames from the app
+
+In the app's Export sheet, switch on **Include full camera frames** before downloading the ZIP. The ZIP then also holds every uncropped camera shot (`originals/`) and the corners the app used (`scans.json`). Drop that ZIP into `photos\`: the kit uses the full frames, the marking page starts from the app's corners (drag any that are off, including outward, then Enter), and the comparison adds a **Phone app (as scanned)** row: how good the corners your phone actually saved were.
+
+## Where the models disagree
+
+The comparison also writes `results\disagree.html`: the photos where the models' corners are furthest apart, with every model's outline in its own colour ("+ edge refine" variants dashed in the same colour). Use the **Models** panel to show or hide any model; the ranking updates to the models you have switched on. To see every photo, not just the marked ones, run `2-compare.bat --all`. Rebuild the page alone with `python disagree.py`.
+
 ## Reading the report
 
 - **Success**: every corner within 3% of the photo's diagonal. Usable as is, or after a tiny nudge.

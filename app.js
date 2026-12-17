@@ -9,7 +9,7 @@
   const pad = (n, k) => String(n).padStart(k || 4, '0');
 
   /* ================= settings ================= */
-  const settings = Object.assign({ auto: true, steady: 'normal', quality: 'max', sound: true }, (() => {
+  const settings = Object.assign({ auto: true, steady: 'normal', quality: 'max', sound: true, frames: false }, (() => {
     try { return JSON.parse(localStorage.getItem('as_settings') || '{}'); } catch (e) { return {}; }
   })());
   const saveSettings = () => { try { localStorage.setItem('as_settings', JSON.stringify(settings)); } catch (e) { } };
@@ -615,7 +615,7 @@
       h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
       h.setUint16(10, 0, true); h.setUint16(12, 0x21, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true);
       h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
-      parts.push(h.buffer, name, data);
+      parts.push(h.buffer, name, f.blob);
       const c = new DataView(new ArrayBuffer(46));
       c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
       c.setUint16(12, 0, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true);
@@ -629,18 +629,19 @@
     return new Blob([...parts, ...cen, e.buffer], { type: 'application/zip' });
   }
 
-  const ex = { batch: [], files: [] };
+  const ex = { batch: [], files: [], frames: [] };
   function expRefresh() {
     const pending = scans.filter((m) => !m.exported).length;
     $('#expInfo').textContent = pending ? `${pending} scan${pending === 1 ? '' : 's'} not exported yet. Photos are cropped and flattened at full resolution, with no filters.` : 'Everything is exported. 🎉';
     $('#expRender').style.display = pending ? '' : 'none'; $('#expShare').style.display = $('#expZip').style.display = 'none';
     $('#expProg').style.width = '0'; $('#expMsg').textContent = '';
   }
-  $('#expBtn').onclick = () => { expRefresh(); $('#expSheet').classList.add('on'); };
+  $('#expBtn').onclick = () => { expRefresh(); $('#expFrames').checked = !!settings.frames; $('#expSheet').classList.add('on'); };
+  $('#expFrames').onchange = () => { settings.frames = $('#expFrames').checked; saveSettings(); };
   $('#expClose').onclick = () => { $('#expSheet').classList.remove('on'); renderGallery(); };
   $('#expRender').onclick = async () => {
     const n = +$('#expBatch').value, batch = scans.filter((m) => !m.exported).slice(0, n);
-    $('#expRender').disabled = true; ex.batch = batch; ex.files = [];
+    $('#expRender').disabled = true; ex.batch = batch; ex.files = []; ex.frames = [];
     try {
       for (let i = 0; i < batch.length; i++) {
         const m = batch[i]; $('#expMsg').textContent = `Rendering ${i + 1} of ${batch.length}…`; $('#expProg').style.width = (100 * i / batch.length) + '%';
@@ -649,6 +650,8 @@
         const c = await enqueue(() => warpToCanvas(bmp, m.w, m.h, m.corners, m.rot || 0, 6000, 6500));
         const jb = await toBlob(c, 'image/jpeg', 0.95); c.width = 0; bmp.close();
         ex.files.push({ name: `album_${pad(m.id)}.jpg`, blob: jb });
+        ex.frames.push({ name: `album_${pad(m.id)}.jpg`, original: `originals/album_${pad(m.id)}.jpg`, blob,
+          frame: [m.w, m.h], corners: m.corners, rot: m.rot || 0, auto: !!m.auto, created: m.created });
       }
       $('#expProg').style.width = '100%'; $('#expMsg').textContent = `${ex.files.length} photos ready.`;
       $('#expZip').style.display = '';
@@ -660,7 +663,7 @@
   };
   async function markExported() {
     for (const m of ex.batch) { m.exported = true; await DB.putMeta(Object.assign({}, m)); }
-    ex.batch = []; ex.files = []; expRefresh();
+    ex.batch = []; ex.files = []; ex.frames = []; expRefresh();
     $('#expMsg').textContent = 'Batch exported. Tap “Prepare next batch” for more.';
   }
   $('#expShare').onclick = async () => {
@@ -673,8 +676,17 @@
   $('#expZip').onclick = async () => {
     $('#expMsg').textContent = 'Zipping…';
     const first = ex.files[0].name.replace('album_', '').replace('.jpg', ''), last = ex.files[ex.files.length - 1].name.replace('album_', '').replace('.jpg', '');
-    const z = await makeZip(ex.files), a = document.createElement('a');
-    a.href = URL.createObjectURL(z); a.download = `album_scans_${first}-${last}.zip`; document.body.appendChild(a); a.click(); a.remove();
+    let files = ex.files, suffix = '';
+    if ($('#expFrames').checked && ex.frames.length) {
+      // the raw camera shots plus the corners used for each crop, all in the shot's own pixel coordinates
+      const info = { app: 'album-scanner', version: 1, coords: 'pixels of the original, EXIF orientation applied',
+        scans: ex.frames.map(({ blob, ...f }) => f) };
+      files = files.concat(ex.frames.map((f) => ({ name: f.original, blob: f.blob })),
+        [{ name: 'scans.json', blob: new Blob([JSON.stringify(info, null, 1)], { type: 'application/json' }) }]);
+      suffix = '_with_frames';
+    }
+    const z = await makeZip(files), a = document.createElement('a');
+    a.href = URL.createObjectURL(z); a.download = `album_scans_${first}-${last}${suffix}.zip`; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     if (confirm('Did the ZIP download finish? Tap OK to mark this batch as exported.')) await markExported();
   };

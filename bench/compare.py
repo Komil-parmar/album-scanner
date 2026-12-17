@@ -26,7 +26,7 @@ import numpy as np
 import cv2
 import onnxruntime as ort
 from PIL import Image, ImageOps
-from bench_files import unpack_zips, list_photos, photo_path
+from bench_files import unpack_zips, list_photos, photo_path, app_corners
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(HERE)  # the album-scanner app folder (opencv.js, detect.js)
@@ -329,9 +329,21 @@ def main():
             base_ms = preds[f][name][1]
             preds[f][name + ' + edge refine'] = (None if q is None else np.array(q), base_ms + r['refined'].get(name + '_ms', 0))
 
-    names = ['Current app detector'] + [n for m in methods for n in (m[0], m[0] + ' + edge refine')]
+    # what the phone app itself saved for this shot (only for app exports with full camera frames)
+    app = app_corners(PHOTOS)
+    has_app = any(f in app for f in files)
+    if has_app:
+        for f in files:
+            a, (work, s, (W0, H0)) = app.get(f), imgs[f]
+            q = None
+            if a and abs(W0 / a['frame'][0] - H0 / a['frame'][1]) < 0.02 * W0 / a['frame'][0]:
+                q = np.array(a['corners'], np.float64) * (W0 / a['frame'][0]) * s
+            preds[f]['Phone app (as scanned)'] = (q, 0.0)
+
+    names = (['Phone app (as scanned)'] if has_app else []) + ['Current app detector'] + [n for m in methods for n in (m[0], m[0] + ' + edge refine')]
     info = {m[0]: (m[2], m[3]) for m in methods}
     info['Current app detector'] = ('phone (in the app now)', 'Apache-2.0 (OpenCV)')
+    info['Phone app (as scanned)'] = ('what your phone saved, live', 'yours')
 
     # ---- scores
     rows = []
@@ -370,6 +382,7 @@ def main():
          'th{position:sticky;top:0;background:#222}td:first-child,th:first-child{text-align:left}tr.best td{background:#173d2c}.dim{color:#999}',
          '.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}.grid figure{margin:0}.grid img{width:100%}figcaption{font-size:12px;color:#bbb}',
          'h2{margin-top:36px}</style>',
+         '<p><a href="disagree.html" style="color:#7dd3fc">Open the photos where the models disagree most ▸</a></p>',
          f'<h1>Which detector finds your photos best?</h1><p class=dim>{len(files)} photos · {len(truth_all)} with marked corners · green = your corners, red = the detector\'s · laptop CPU times</p>']
     if truth_all:
         H.append('<p><b>Success</b> = every corner within 3% of the photo\'s diagonal (usable). <b>Exact</b> = within 1% (no fixing needed). <b>Missed</b> = found nothing.</p>')
@@ -410,6 +423,9 @@ def main():
         else:
             print(f"  {r['name']:<44} {r['ms']:6.0f} ms")
     print('\nReport:', os.path.join(OUT, 'report.html'))
+    import disagree
+    d = disagree.build(PHOTOS, OUT, tp)
+    if d: print('Where the models disagree most:', d)
 
 if __name__ == '__main__':
     main()
