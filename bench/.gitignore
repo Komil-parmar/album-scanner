@@ -5,3 +5,4 @@ results/
 truth.json
 upright/
 __pycache__/
+*.log
