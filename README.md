@@ -10,3 +10,7 @@ A free photo-scanning web app that runs in your phone's browser. Hold old photos
 Open it on your phone in Chrome and use *Add to Home Screen*.
 
 Tips: use a plain, contrasting background. Tilt glossy prints to avoid glare. Export in batches, because scans live in this phone's browser storage until you export them.
+
+## Laptop companion (optional)
+
+Run `laptop\start.bat` on a laptop on the same Wi-Fi to save every scan straight into a folder and fix corners on a big screen. See [laptop/README.md](laptop/README.md).

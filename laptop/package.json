@@ -1,0 +1,9 @@
+{
+  "name": "album-scanner-laptop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Laptop companion for Album Scanner: receives scans from the phone over Wi-Fi and saves them to a folder.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "qrcode-terminal": "^0.12.0", "selfsigned": "^5.5.0" }
+}

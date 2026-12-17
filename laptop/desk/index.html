@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Album Scanner · Laptop</title>
+<link rel="icon" href="../../icon.svg" type="image/svg+xml">
+<style>
+:root{--bg:#0e1013;--panel:#171a1f;--panel2:#1f242b;--line:#2b313a;--txt:#eef1f5;--dim:#98a1ad;--acc:#34d399;--warn:#fbbf24;--bad:#f87171}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:#4a5360}
+button.pri{background:var(--acc);color:#04201a;border-color:var(--acc);font-weight:700}
+button.bad{color:var(--bad)}
+kbd{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:0 5px;font:12px ui-monospace,monospace}
+header{display:flex;align-items:center;gap:14px;padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{font-size:17px;margin:0}
+#folder{color:var(--dim);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+#state{font-size:13px;color:var(--dim);white-space:nowrap}
+#state.busy{color:var(--warn)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;padding:16px 18px}
+.card{position:relative;background:var(--panel);border:2px solid transparent;border-radius:10px;aspect-ratio:1;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer}
+.card:hover{border-color:var(--line)}
+.card img{max-width:100%;max-height:100%;display:block}
+.card .num{position:absolute;left:6px;top:6px;background:rgba(0,0,0,.65);border-radius:8px;padding:0 7px;font-size:12px}
+.card .tag{position:absolute;right:6px;top:6px;border-radius:8px;padding:0 7px;font-size:12px;font-weight:700;background:var(--warn);color:#000}
+.card .pend{color:var(--dim);font-size:12px}
+#empty{grid-column:1/-1;color:var(--dim);text-align:center;padding:80px 20px;line-height:1.7}
+#empty b{color:var(--txt)}
+/* editor */
+#ed{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:20}
+#ed.on{display:flex}
+#edTop{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+#edTitle{flex:1;font-weight:600;text-align:center}
+#edBody{flex:1;display:flex;min-height:0}
+#stage{flex:1.6;position:relative;overflow:hidden;background:#050607}
+#svg{position:absolute;inset:0;width:100%;height:100%;user-select:none}
+#poly{fill:rgba(52,211,153,.12);stroke:var(--acc);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.hv{fill:var(--acc);stroke:#04201a;stroke-width:2;vector-effect:non-scaling-stroke;pointer-events:none}
+.hv.sel{fill:#fff}
+.hh{fill:transparent;cursor:grab}
+#loupe{position:absolute;top:10px;width:180px;height:180px;border-radius:50%;border:3px solid var(--acc);display:none;pointer-events:none;box-shadow:0 4px 16px #000a}
+#side{flex:1;display:flex;flex-direction:column;gap:10px;padding:14px;border-left:1px solid var(--line);background:var(--panel);min-width:280px}
+#pvWrap{flex:1;display:flex;align-items:center;justify-content:center;background:#050607;border-radius:10px;min-height:0;overflow:hidden}
+#pv{max-width:100%;max-height:100%}
+#side .row{display:flex;gap:8px;flex-wrap:wrap}
+#help{color:var(--dim);font-size:12px;line-height:1.8}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#000d;padding:9px 16px;border-radius:20px;z-index:99;display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Album Scanner</h1>
+  <div id="folder">Connecting…</div>
+  <div id="state"></div>
+</header>
+<div id="grid"></div>
+
+<div id="ed">
+  <div id="edTop">
+    <button id="edClose">Close <kbd>Esc</kbd></button>
+    <button id="edPrev">◀ Prev</button>
+    <div id="edTitle"></div>
+    <button id="edNext">Next ▶</button>
+    <button id="edDel" class="bad">Delete</button>
+  </div>
+  <div id="edBody">
+    <div id="stage">
+      <svg id="svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
+        <image id="edImg"></image><polygon id="poly"></polygon><g id="hs"></g>
+      </svg>
+      <canvas id="loupe" width="360" height="360"></canvas>
+    </div>
+    <div id="side">
+      <div id="pvWrap"><canvas id="pv"></canvas></div>
+      <div class="row">
+        <button id="edRot">Rotate <kbd>R</kbd></button>
+        <button id="edAuto">Auto-fit <kbd>A</kbd></button>
+        <button id="edUndo">Undo <kbd>Ctrl+Z</kbd></button>
+      </div>
+      <div id="help">
+        Drag a dot to move a corner. Scroll to zoom, drag the photo to pan.<br>
+        <kbd>1</kbd>–<kbd>4</kbd> or <kbd>Tab</kbd> picks a corner, arrow keys nudge it (<kbd>Shift</kbd> = 10 px).<br>
+        <kbd>PgUp</kbd>/<kbd>PgDn</kbd> previous / next scan. Changes save by themselves.
+      </div>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script charset="utf-8" async src="../../opencv.js"></script>
+<script src="../../detect.js"></script>
+<script src="desk.js"></script>
+</body>
+</html>

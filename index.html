@@ -39,6 +39,8 @@ button[disabled]{opacity:.4;pointer-events:none}
 #hud{position:absolute;left:0;right:0;top:calc(8px + var(--st));display:flex;justify-content:center;gap:8px;pointer-events:none;padding:0 10px}
 #status{background:rgba(0,0,0,.62);padding:7px 14px;border-radius:20px;font-weight:600;max-width:92%;text-align:center}
 #status.ok{color:var(--acc)} #status.hold{color:var(--warn)}
+#lapBadge{background:rgba(0,0,0,.62);padding:7px 12px;border-radius:20px;font-size:13px;font-weight:600;white-space:nowrap}
+#lapBadge.ok{color:var(--acc)} #lapBadge.hold{color:var(--warn)} #lapBadge.bad{color:var(--bad)}
 #camTools{position:absolute;right:10px;top:calc(58px + var(--st));display:flex;flex-direction:column;gap:8px}
 #camTools button{background:rgba(0,0,0,.55);min-width:48px;padding:8px}
 #camTools button.on{background:var(--acc);color:#04201a}
@@ -110,7 +112,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
   <div id="stageCam">
     <div id="vwrap"><video id="video" playsinline muted autoplay></video><canvas id="ov"></canvas></div>
     <div id="flash"></div>
-    <div id="hud"><div id="status">Starting camera…</div></div>
+    <div id="hud"><div id="status">Starting camera…</div><div id="lapBadge" style="display:none"></div></div>
     <div id="camTools">
       <button id="torchBtn" style="display:none">Light</button>
       <button id="setBtn">Settings</button>

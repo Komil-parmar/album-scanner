@@ -364,11 +364,11 @@
         blob = await toBlob(c, 'image/jpeg', 0.95);
       } else { flash(); beep(); }
       const res = await enqueue(async () => findCorners(src, fw, fh, sameFraming && lq ? { quad: lq, w: dw, h: dh } : null));
-      const meta = { created: Date.now(), w: fw, h: fh, corners: res.corners, rot: 0, auto: res.found, exported: false };
+      const meta = { created: Date.now(), uid: Date.now().toString(36) + Math.random().toString(36).slice(2, 10), w: fw, h: fh, corners: res.corners, rot: 0, auto: res.found, exported: false };
       meta.thumb = await enqueue(() => makeThumb(meta, src));
       meta.glare = await glareCheck(meta.thumb);
       meta.id = await DB.add(meta, blob);
-      scans.push(meta); updateCamBadge();
+      scans.push(meta); updateCamBadge(); Laptop.sync();
       if (src.close) src.close(); else src.width = 0;
       if (!res.found) toast('Couldn’t see the edges clearly. Check its corners in the gallery.', 3200);
       else if (meta.glare) toast('Looks like glare on that one. Tilt the photo or the light and rescan if needed.', 3200);
@@ -427,6 +427,7 @@
       if (!m.auto) d.insertAdjacentHTML('beforeend', '<span class="tag warn">check</span>');
       else if (m.glare && !m.exported) d.insertAdjacentHTML('beforeend', '<span class="tag warn">glare?</span>');
       else if (m.exported) d.insertAdjacentHTML('beforeend', '<span class="tag done">saved</span>');
+      else if (Laptop.on && m.rid && !m.dirty) d.insertAdjacentHTML('beforeend', '<span class="tag done">laptop</span>');
       d.onclick = () => { if (selMode) { sel.has(m.id) ? sel.delete(m.id) : sel.add(m.id); renderGallery(); } else openEditor(m.id); };
       g.appendChild(d);
     });
@@ -447,7 +448,7 @@
   $('#selAllBtn').onclick = () => { scans.forEach((m) => sel.add(m.id)); renderGallery(); };
   $('#delSelBtn').onclick = async () => {
     if (!sel.size || !confirm(`Delete ${sel.size} scan(s) from this phone? This can’t be undone.`)) return;
-    for (const id of sel) { await DB.del(id); const u = thumbURL.get(id); if (u) { URL.revokeObjectURL(u.url); thumbURL.delete(id); } }
+    for (const id of sel) { Laptop.remove(scans.find((m) => m.id === id)); await DB.del(id); const u = thumbURL.get(id); if (u) { URL.revokeObjectURL(u.url); thumbURL.delete(id); } }
     scans = scans.filter((m) => !sel.has(m.id)); sel.clear(); selMode = false; updateCamBadge(); renderGallery();
   };
 
@@ -563,7 +564,8 @@
   async function persistCorners() { // saved immediately, thumbnail refreshed when you leave / move on
     const m = ed.m; if (!m) return;
     m.corners = ed.corners.map((p) => p.slice()); m.exported = false; m.auto = true; ed.thumbStale = true;
-    const copy = Object.assign({}, m); await DB.putMeta(copy);
+    if (m.rid) m.dirty = true;
+    const copy = Object.assign({}, m); await DB.putMeta(copy); Laptop.sync();
   }
   async function commitEditor() {
     const m = ed.m; if (!m) return;
@@ -583,7 +585,7 @@
   $('#edPrev').onclick = () => step(-1); $('#edNext').onclick = () => step(1);
   $('#edBack').onclick = () => { if (history.state && history.state.s === 'editor') history.back(); else show('gallery', true); };
   $('#edReset').onclick = () => { ed.corners = ed.orig.map((p) => p.slice()); draw(); ed.dirty = true; persistCorners(); };
-  $('#edRot').onclick = async () => { ed.m.rot = ((ed.m.rot || 0) + 1) % 4; ed.m.exported = false; ed.thumbStale = true; await DB.putMeta(Object.assign({}, ed.m)); toast('Output rotated ' + ed.m.rot * 90 + '°'); };
+  $('#edRot').onclick = async () => { ed.m.rot = ((ed.m.rot || 0) + 1) % 4; ed.m.exported = false; ed.thumbStale = true; if (ed.m.rid) ed.m.dirty = true; await DB.putMeta(Object.assign({}, ed.m)); Laptop.sync(); toast('Output rotated ' + ed.m.rot * 90 + '°'); };
   $('#edAuto').onclick = async () => {
     const r = await enqueue(() => findCorners(ed.bmp, ed.m.w, ed.m.h, null));
     if (!r.found) return toast('Couldn’t find the edges. Drag the dots by hand.');
@@ -596,7 +598,7 @@
   $('#pv').onclick = () => $('#pv').classList.remove('on');
   $('#edDel').onclick = async () => {
     if (!confirm('Delete this scan?')) return;
-    const m = ed.m, i = scans.indexOf(m); await DB.del(m.id);
+    const m = ed.m, i = scans.indexOf(m); await DB.del(m.id); Laptop.remove(m);
     const u = thumbURL.get(m.id); if (u) { URL.revokeObjectURL(u.url); thumbURL.delete(m.id); }
     scans.splice(i, 1); ed.m = null; ed.thumbStale = false; updateCamBadge();
     if (scans.length) await openEditor(scans[Math.min(i, scans.length - 1)].id); else show('gallery', true);
@@ -677,6 +679,75 @@
     if (confirm('Did the ZIP download finish? Tap OK to mark this batch as exported.')) await markExported();
   };
 
+  /* ================= laptop companion =================
+     When this page is opened from the laptop server (https://<laptop-ip>:8443), every scan is also
+     sent there: the original capture plus its corners. The phone keeps its own copy too, so nothing
+     is lost if the Wi-Fi drops; unsent scans are retried. On GitHub Pages this stays switched off. */
+  const Laptop = {
+    on: false, busy: false, again: false, retryT: 0,
+    async hello() {
+      try {
+        const r = await fetch('api/hello', { cache: 'no-store' });
+        if (r.ok && (await r.json()).app === 'album-scanner-laptop') { this.on = true; this.badge(); this.sync(); }
+      } catch (e) { }
+    },
+    badge() {
+      const b = $('#lapBadge'); if (!this.on) return;
+      const wait = scans.filter((m) => !m.rid || m.dirty).length;
+      b.style.display = ''; b.textContent = wait ? `Laptop: ${wait} to send` : 'Laptop ✓';
+      b.className = wait ? 'hold' : 'ok';
+    },
+    async sync() {
+      if (!this.on) return;
+      if (this.busy) { this.again = true; return; }
+      this.busy = true; clearTimeout(this.retryT);
+      try {
+        // pull corner fixes made on the laptop
+        const r = await fetch('api/scans', { cache: 'no-store' });
+        if (r.ok) {
+          const remote = new Map((await r.json()).map((x) => [x.id, x]));
+          for (const m of scans) {
+            const x = m.rid && remote.get(m.rid);
+            if (x && !m.dirty && x.v > (m.rv || 0)) {
+              m.corners = x.corners; m.rot = x.rot; m.rv = x.v; m.auto = x.auto;
+              try { const bmp = await createImageBitmap(await DB.orig(m.id)); m.thumb = await enqueue(() => makeThumb(m, bmp)); bmp.close(); } catch (e) { }
+              await DB.putMeta(Object.assign({}, m));
+              if (ed.m === m) { ed.corners = m.corners.map((p) => p.slice()); draw(); }
+            }
+          }
+        }
+        // push new scans, then edits
+        for (const m of scans.slice()) {
+          if (!scans.includes(m)) continue;
+          if (!m.rid) {
+            if (!m.uid) m.uid = 'old' + m.id + '-' + m.created;
+            const meta = { uid: m.uid, created: m.created, w: m.w, h: m.h, corners: m.corners, rot: m.rot || 0, auto: m.auto, glare: !!m.glare };
+            const up = await fetch('api/scans', { method: 'POST', headers: { 'x-meta': encodeURIComponent(JSON.stringify(meta)), 'content-type': 'image/jpeg' }, body: await DB.orig(m.id) });
+            if (!up.ok) throw new Error('upload ' + up.status);
+            const x = await up.json(); m.rid = x.id; m.rv = x.v; m.dirty = false;
+            if (x.v === 1 && (JSON.stringify(x.corners) !== JSON.stringify(m.corners) || x.rot !== (m.rot || 0))) m.dirty = true;
+            await DB.putMeta(Object.assign({}, m));
+          }
+          if (m.dirty) {
+            const put = await fetch('api/scans/' + m.rid, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ corners: m.corners, rot: m.rot || 0 }) });
+            if (put.status === 404) { m.rid = null; m.dirty = false; await DB.putMeta(Object.assign({}, m)); this.again = true; continue; } // deleted on the laptop: send again
+            if (!put.ok) throw new Error('update ' + put.status);
+            const x = await put.json(); m.rv = x.v; m.dirty = false;
+            await DB.putMeta(Object.assign({}, m));
+          }
+          this.badge();
+        }
+      } catch (e) {
+        console.warn('laptop sync', e); this.retryT = setTimeout(() => this.sync(), 5000);
+        const b = $('#lapBadge'); b.textContent = 'Laptop: not reachable'; b.className = 'bad';
+      }
+      this.busy = false; this.badge();
+      if (screen === 'gallery') renderGallery();
+      if (this.again) { this.again = false; this.sync(); }
+    },
+    remove(m) { if (this.on && m && m.rid) fetch('api/scans/' + m.rid, { method: 'DELETE' }).catch(() => { }); },
+  };
+
   /* ================= boot ================= */
   $('#startBtn').onclick = async () => {
     $('#startBtn').disabled = true; $('#cvState').textContent = 'Opening camera…';
@@ -698,7 +769,8 @@
       $('#startBtn').disabled = false; $('#startBtn').textContent = 'Start scanning';
     } catch (e) { $('#startBtn').textContent = 'Engine failed to load'; $('#cvState').textContent = 'Reload the page. ' + e.message; }
     try { history.replaceState({ s: 'start' }, ''); } catch (e) { }
-    if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js'); } catch (e) { } }
+    if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(() => { }); } catch (e) { } }
+    Laptop.hello();
   })();
 
   window.__app = { get scans() { return scans; }, cam, settings };
