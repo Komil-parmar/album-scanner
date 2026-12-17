@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0e1013">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Album Scanner</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#0e1013;--panel:#171a1f;--panel2:#1f242b;--line:#2b313a;--txt:#eef1f5;--dim:#98a1ad;--acc:#34d399;--warn:#fbbf24;--bad:#f87171;--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:15px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overscroll-behavior:none;touch-action:manipulation}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-height:44px;cursor:pointer}
+button:active{filter:brightness(1.25)}
+button.pri{background:var(--acc);color:#04201a;border-color:var(--acc);font-weight:700}
+button.bad{color:var(--bad)}
+button[disabled]{opacity:.4;pointer-events:none}
+.screen{position:fixed;inset:0;display:none;flex-direction:column;background:var(--bg)}
+.screen.on{display:flex}
+.top{display:flex;align-items:center;gap:8px;padding:calc(8px + var(--st)) 10px 8px;background:var(--panel);border-bottom:1px solid var(--line)}
+.top .ttl{flex:1;font-weight:600;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{display:flex;align-items:center;justify-content:space-around;gap:8px;padding:10px 10px calc(10px + var(--sb));background:var(--panel);border-top:1px solid var(--line)}
+.bar button{flex:1;padding:8px 4px;font-size:13px;min-width:0}
+
+/* ---------- start / camera ---------- */
+#start{align-items:center;justify-content:center;text-align:center;padding:24px;gap:14px}
+#start h1{margin:0;font-size:26px}
+#start p{margin:0;color:var(--dim);max-width:34ch}
+#cvState{font-size:13px;color:var(--dim)}
+#cam{background:#000}
+#stageCam{flex:1;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#000}
+#vwrap{position:relative}
+#vwrap video,#vwrap canvas{position:absolute;inset:0;width:100%;height:100%}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
+#hud{position:absolute;left:0;right:0;top:calc(8px + var(--st));display:flex;justify-content:center;gap:8px;pointer-events:none;padding:0 10px}
+#status{background:rgba(0,0,0,.62);padding:7px 14px;border-radius:20px;font-weight:600;max-width:92%;text-align:center}
+#status.ok{color:var(--acc)} #status.hold{color:var(--warn)}
+#camTools{position:absolute;right:10px;top:calc(58px + var(--st));display:flex;flex-direction:column;gap:8px}
+#camTools button{background:rgba(0,0,0,.55);min-width:48px;padding:8px}
+#camTools button.on{background:var(--acc);color:#04201a}
+#camBar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px calc(12px + var(--sb));background:#000}
+#galBtn{width:64px;height:64px;padding:0;border-radius:12px;overflow:hidden;position:relative;background:var(--panel2)}
+#galBtn img{width:100%;height:100%;object-fit:cover;display:block}
+#galBtn b{position:absolute;right:3px;bottom:3px;background:rgba(0,0,0,.75);border-radius:10px;padding:1px 7px;font-size:12px}
+#shutter{width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:transparent;padding:0;position:relative}
+#shutter::after{content:"";position:absolute;inset:6px;border-radius:50%;background:#fff}
+#shutter:active::after{background:var(--acc)}
+#autoLbl{width:64px;text-align:center;font-size:12px;color:var(--dim)}
+#autoBtn{width:64px;font-size:13px;padding:6px 2px}
+#autoBtn.on{background:var(--acc);color:#04201a;border-color:var(--acc);font-weight:700}
+
+/* ---------- gallery ---------- */
+#grid{flex:1;overflow:auto;padding:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;align-content:start}
+.card{position:relative;background:var(--panel);border:2px solid transparent;border-radius:10px;aspect-ratio:1;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.card img{max-width:100%;max-height:100%;display:block}
+.card .num{position:absolute;left:4px;top:4px;background:rgba(0,0,0,.65);border-radius:8px;padding:0 6px;font-size:11px}
+.card .tag{position:absolute;right:4px;top:4px;border-radius:8px;padding:0 6px;font-size:11px;font-weight:700}
+.card .tag.warn{background:var(--warn);color:#000}
+.card .tag.done{background:var(--acc);color:#04201a}
+.card.sel{border-color:var(--acc)}
+.card.sel::after{content:"✓";position:absolute;inset:auto 6px 6px auto;background:var(--acc);color:#04201a;width:22px;height:22px;border-radius:50%;text-align:center;font-weight:800;line-height:22px}
+#empty{margin:auto;color:var(--dim);text-align:center;padding:40px}
+#galInfo{font-size:12px;color:var(--dim);padding:4px 12px;background:var(--panel)}
+
+/* ---------- editor ---------- */
+#stage{flex:1;position:relative;overflow:hidden;background:#050607;touch-action:none}
+#svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;user-select:none}
+#poly{fill:rgba(52,211,153,.13);stroke:var(--acc);stroke-width:2;vector-effect:non-scaling-stroke}
+.hv{fill:var(--acc);stroke:#04201a;stroke-width:2;vector-effect:non-scaling-stroke;pointer-events:none}
+.hh{fill:transparent;cursor:grab}
+#loupe{position:absolute;top:8px;width:132px;height:132px;border-radius:50%;border:3px solid var(--acc);background:#000;display:none;pointer-events:none;box-shadow:0 4px 16px #000a}
+#edHint{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:12px;color:var(--dim);pointer-events:none}
+
+/* ---------- sheets / modal ---------- */
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:50}
+.sheet.on{display:flex}
+.sheet .box{background:var(--panel);width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + var(--sb));display:flex;flex-direction:column;gap:12px;max-height:88vh;overflow:auto}
+.sheet h3{margin:0;font-size:17px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.row label{flex:1}
+.row small{display:block;color:var(--dim)}
+select{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:9px;font:inherit}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
+.prog{height:8px;background:var(--panel2);border-radius:6px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .15s}
+#toast{position:fixed;left:50%;bottom:calc(110px + var(--sb));transform:translateX(-50%);background:#000d;padding:9px 16px;border-radius:20px;z-index:99;display:none;max-width:90%;text-align:center}
+#pv{position:fixed;inset:0;background:#000;z-index:60;display:none;align-items:center;justify-content:center}
+#pv.on{display:flex}
+#pv canvas{max-width:100%;max-height:100%}
+#pv span{position:absolute;bottom:calc(14px + var(--sb));color:var(--dim)}
+</style>
+</head>
+<body>
+
+<!-- START -->
+<div id="start" class="screen on">
+  <h1>Album Scanner</h1>
+  <p>Hold each photo in front of the camera. It finds the edges, waits until you hold still, and saves it. No filters, ever. You can fine-tune the corners later.</p>
+  <button id="startBtn" class="pri" disabled>Loading scanner engine…</button>
+  <div id="cvState"></div>
+  <button id="openGal0" style="display:none">Open saved scans</button>
+</div>
+
+<!-- CAMERA -->
+<div id="cam" class="screen">
+  <div id="stageCam">
+    <div id="vwrap"><video id="video" playsinline muted autoplay></video><canvas id="ov"></canvas></div>
+    <div id="flash"></div>
+    <div id="hud"><div id="status">Starting camera…</div></div>
+    <div id="camTools">
+      <button id="torchBtn" style="display:none">Light</button>
+      <button id="setBtn">Settings</button>
+    </div>
+  </div>
+  <div id="camBar">
+    <button id="galBtn"><span id="galEmpty" style="font-size:12px">Gallery</span><b id="galCount">0</b></button>
+    <button id="shutter" aria-label="Capture now"></button>
+    <div><button id="autoBtn" class="on">Auto: ON</button></div>
+  </div>
+</div>
+
+<!-- GALLERY -->
+<div id="gallery" class="screen">
+  <div class="top">
+    <button id="galBack">Scan</button>
+    <div class="ttl" id="galTitle">Scans</div>
+    <button id="selBtn">Select</button>
+  </div>
+  <div id="galInfo"></div>
+  <div id="grid"></div>
+  <div class="bar">
+    <button id="expBtn" class="pri">Export</button>
+    <button id="selAllBtn" style="display:none">Select all</button>
+    <button id="delSelBtn" class="bad" style="display:none">Delete</button>
+  </div>
+</div>
+
+<!-- EDITOR -->
+<div id="editor" class="screen">
+  <div class="top">
+    <button id="edBack">Done</button>
+    <div class="ttl" id="edTitle">Scan</div>
+    <button id="edDel" class="bad">Delete</button>
+  </div>
+  <div id="stage">
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
+      <image id="edImg"></image>
+      <polygon id="poly"></polygon>
+      <g id="hs"></g>
+    </svg>
+    <canvas id="loupe" width="264" height="264"></canvas>
+    <div id="edHint">Drag the dots. Pinch to zoom. Changes save automatically.</div>
+  </div>
+  <div class="bar">
+    <button id="edPrev">◀ Prev</button>
+    <button id="edRot">Rotate</button>
+    <button id="edAuto">Auto</button>
+    <button id="edReset">Undo</button>
+    <button id="edPv">Preview</button>
+    <button id="edNext">Next ▶</button>
+  </div>
+</div>
+
+<!-- SETTINGS -->
+<div id="setSheet" class="sheet"><div class="box">
+  <h3>Settings</h3>
+  <div class="row"><label>Auto-capture<small>Saves when the photo is held still</small></label><input type="checkbox" id="setAuto"></div>
+  <div class="row"><label>Hold-still time<small>How long to hold before it saves</small></label>
+    <select id="setSteady"><option value="fast">Quick</option><option value="normal">Normal</option><option value="careful">Careful</option></select></div>
+  <div class="row"><label>Capture quality<small>“Full sensor” takes a real photo at the camera’s full resolution (about a second per photo). Wait for the beep before swapping. Phones that can’t do it use the video frame automatically.</small></label>
+    <select id="setQual"><option value="max">Full sensor (best)</option><option value="video">Fast (video frame)</option></select></div>
+  <div class="row"><label>Sound &amp; vibration</label><input type="checkbox" id="setSound"></div>
+  <button id="setClose" class="pri">Close</button>
+</div></div>
+
+<!-- EXPORT -->
+<div id="expSheet" class="sheet"><div class="box">
+  <h3>Export scans</h3>
+  <div id="expInfo" style="color:var(--dim)"></div>
+  <div class="row"><label>Batch size<small>Smaller batches use less phone memory</small></label>
+    <select id="expBatch"><option>10</option><option selected>20</option><option>40</option></select></div>
+  <div class="prog"><i id="expProg"></i></div>
+  <div id="expMsg" style="min-height:20px"></div>
+  <button id="expRender" class="pri">Prepare next batch</button>
+  <button id="expShare" style="display:none">Share / save to Photos or Drive…</button>
+  <button id="expZip" style="display:none">Download as ZIP</button>
+  <button id="expClose">Close</button>
+</div></div>
+
+<div id="pv"><canvas id="pvc"></canvas><span>Tap to close</span></div>
+<div id="toast"></div>
+
+<script charset="utf-8" async src="opencv.js"></script>
+<script src="detect.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
