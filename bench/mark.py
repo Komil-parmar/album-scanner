@@ -1,13 +1,13 @@
 """Mark the true corners of the photo in each test shot. Saves bench/truth.json.
 Run mark.bat (or: python mark.py) and use the page that opens."""
 import json, os, sys, threading, webbrowser, mimetypes
+from bench_files import unpack_zips, list_photos, photo_path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import unquote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PHOTOS = os.environ.get('BENCH_PHOTOS') or os.path.join(HERE, 'photos')
 TRUTH = os.environ.get('BENCH_TRUTH') or os.path.join(HERE, 'truth.json')
-EXT = ('.jpg', '.jpeg', '.png', '.webp')
 
 def load():
     try:
@@ -26,12 +26,11 @@ class H(BaseHTTPRequestHandler):
         if p == '/':
             return self.send(200, open(os.path.join(HERE, 'mark.html'), 'rb').read(), 'text/html; charset=utf-8')
         if p == '/api/state':
-            files = sorted(f for f in os.listdir(PHOTOS) if f.lower().endswith(EXT))
-            return self.send(200, {'files': files, 'truth': load()})
+            unpack_zips(PHOTOS)
+            return self.send(200, {'files': list_photos(PHOTOS), 'truth': load()})
         if p.startswith('/photo/'):
-            name = os.path.basename(p[7:])
-            f = os.path.join(PHOTOS, name)
-            if not os.path.isfile(f):
+            f = photo_path(PHOTOS, p[7:])
+            if not f:
                 return self.send(404, b'missing', 'text/plain')
             return self.send(200, open(f, 'rb').read(), mimetypes.guess_type(f)[0] or 'image/jpeg')
         self.send(404, b'not found', 'text/plain')
@@ -40,7 +39,9 @@ class H(BaseHTTPRequestHandler):
             return self.send(404, b'not found', 'text/plain')
         d = json.loads(self.rfile.read(int(self.headers.get('content-length', 0))))
         t = load()
-        name = os.path.basename(d['name'])
+        name = d['name']
+        if not photo_path(PHOTOS, name):
+            return self.send(400, b'unknown photo', 'text/plain')
         if d.get('corners') is None:
             t.pop(name, None)
         else:
@@ -52,6 +53,7 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     os.makedirs(PHOTOS, exist_ok=True)
+    unpack_zips(PHOTOS)
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
     srv = None
     for p in range(port, port + 20):

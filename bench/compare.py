@@ -7,11 +7,26 @@
 Every method gets the same image (EXIF-rotated, long side 2000 px) and must return the four
 corners of the ONE photo you were aiming at. Scores compare those corners with truth.json.
 """
-import json, os, sys, time, subprocess, html, math
+import json, os, sys, time, subprocess, html, math, socket
+
+# ---- offline guard: nothing in this script may talk to the internet. Every model runs on this
+# laptop from the files in models/. Any attempt to connect anywhere except this computer fails.
+_LOCAL = ('127.0.0.1', '::1', 'localhost')
+def _no_network(connect):
+    def guarded(self, addr, *a):
+        if isinstance(addr, tuple) and str(addr[0]) not in _LOCAL:
+            raise OSError(f'Blocked: the comparison runs offline (tried to reach {addr[0]})')
+        return connect(self, addr, *a)
+    return guarded
+socket.socket.connect = _no_network(socket.socket.connect)
+socket.socket.connect_ex = _no_network(socket.socket.connect_ex)
+os.environ.update({'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1', 'NO_PROXY': '*'})
+
 import numpy as np
 import cv2
 import onnxruntime as ort
 from PIL import Image, ImageOps
+from bench_files import unpack_zips, list_photos, photo_path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(HERE)  # the album-scanner app folder (opencv.js, detect.js)
@@ -194,6 +209,9 @@ METHODS = [
 
 # ---------------------------------------------------------------- classical + refinement (the app's own JS)
 NODE_JS = r"""
+// offline guard: no sockets, no fetch. The detector only reads opencv.js and detect.js from disk.
+require('net').Socket.prototype.connect = function () { throw new Error('Blocked: the comparison runs offline'); };
+globalThis.fetch = () => Promise.reject(new Error('Blocked: the comparison runs offline'));
 const fs = require('fs'), path = require('path');
 const [APP, JOB] = process.argv.slice(2);
 const cvm = require(path.join(APP, 'opencv.js'));
@@ -245,13 +263,20 @@ def draw(img, truth, pred, path, label):
 
 def main():
     only = [a for a in sys.argv[1:] if not a.startswith('-')]
-    files = sorted(f for f in os.listdir(PHOTOS) if f.lower().endswith(('.jpg', '.jpeg', '.png', '.webp')))
-    if not files:
-        print('No photos in', PHOTOS); return
+    os.makedirs(PHOTOS, exist_ok=True)
+    unpack_zips(PHOTOS)
+    files = list_photos(PHOTOS)
     truth_all = {}
     tp = os.environ.get('BENCH_TRUTH') or os.path.join(HERE, 'truth.json')
     if os.path.exists(tp):
         truth_all = json.load(open(tp))
+    if truth_all and '--all' not in sys.argv:
+        skipped = len([f for f in files if f not in truth_all])
+        files = [f for f in files if f in truth_all]  # only the photos you marked (use --all for every photo)
+        if skipped:
+            print(f'Skipping {skipped} photos without marked corners (run with --all to include them).')
+    if not files:
+        print('No photos in', PHOTOS); return
     os.makedirs(os.path.join(OUT, 'img'), exist_ok=True)
     tmp = os.path.join(OUT, 'tmp'); os.makedirs(tmp, exist_ok=True)
     methods = [m for m in METHODS if not only or any(o.lower() in m[0].lower() for o in only)]
@@ -263,7 +288,7 @@ def main():
     imgs = {}
     jobs = []
     for fi, f in enumerate(files):
-        im = ImageOps.exif_transpose(Image.open(os.path.join(PHOTOS, f))).convert('RGB')
+        im = ImageOps.exif_transpose(Image.open(photo_path(PHOTOS, f))).convert('RGB')
         W0, H0 = im.size
         s = min(1, WORK / max(W0, H0))
         work = np.asarray(im.resize((round(W0 * s), round(H0 * s)), Image.LANCZOS))
@@ -276,7 +301,8 @@ def main():
         rp, gp = os.path.join(tmp, f'{fi}.rgba'), os.path.join(tmp, f'{fi}.gray')
         rgba.tofile(rp); gray.tofile(gp)
         preds[f] = {}
-        key = f'{f}|{os.path.getsize(os.path.join(PHOTOS, f))}|{os.path.getmtime(os.path.join(PHOTOS, f))}'
+        pf = photo_path(PHOTOS, f)
+        key = f'{f}|{os.path.getsize(pf)}|{os.path.getmtime(pf)}'
         for name, fn, _, _ in methods:
             c = cache.get(key, {}).get(name)
             if c is not None:
@@ -368,6 +394,15 @@ def main():
     open(os.path.join(OUT, 'report.html'), 'w', encoding='utf-8').write('\n'.join(H))
     json.dump({f: {n: (None if q is None else (q / imgs[f][1]).tolist()) for n, (q, _) in preds[f].items()} for f in files},
               open(os.path.join(OUT, 'predictions.json'), 'w'))
+    # numbers only (no pictures): the score table plus each photo's worst-corner error per method
+    per = {}
+    for f in files:
+        tr = truth_all.get(f)
+        if tr is None:
+            continue
+        tr = np.array(tr) * imgs[f][1]
+        per[f] = {n: (None if preds[f][n][0] is None else round(float(corner_errors(preds[f][n][0], tr).max()), 2)) for n in cols}
+    json.dump({'scores': rows, 'worst_corner_error_pct': per}, open(os.path.join(OUT, 'summary.json'), 'w'), indent=1)
     print('\nResults (best first):')
     for r in rows:
         if 'ok' in r:

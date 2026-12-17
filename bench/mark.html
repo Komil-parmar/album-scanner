@@ -10,6 +10,7 @@ header{display:flex;gap:14px;align-items:center;padding:9px 14px;background:#171
 header b{font-size:15px}
 #name{color:var(--dim);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #prog{white-space:nowrap}
+select{font:inherit;color:inherit;background:#1f242b;border:1px solid #2b313a;border-radius:9px;padding:6px 8px}
 button{font:inherit;color:inherit;background:#1f242b;border:1px solid #2b313a;border-radius:9px;padding:6px 11px;cursor:pointer}
 button.pri{background:var(--acc);color:#04201a;border-color:var(--acc);font-weight:700}
 kbd{background:#1f242b;border:1px solid #2b313a;border-radius:4px;padding:0 4px;font:12px monospace}
@@ -23,6 +24,7 @@ footer{position:fixed;left:0;right:0;bottom:0;height:40px;display:flex;align-ite
 <body>
 <header>
   <b>Mark photo corners</b>
+  <select id="folder" title="Which batch to mark" hidden></select>
   <span id="name"></span>
   <span id="prog"></span>
   <button id="prev">◀ Prev</button>
@@ -39,13 +41,25 @@ footer{position:fixed;left:0;right:0;bottom:0;height:40px;display:flex;align-ite
 </footer>
 <script>
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d'), loupe = document.getElementById('loupe'), lx = loupe.getContext('2d');
-let files = [], truth = {}, i = 0, img = null, pts = [], view = { s: 1, ox: 0, oy: 0 }, drag = -1, mouse = null;
+let all = [], files = [], truth = {}, i = 0, img = null, pts = [], view = { s: 1, ox: 0, oy: 0 }, drag = -1, mouse = null;
 const $ = (s) => document.querySelector(s);
 
 async function init() {
   const st = await (await fetch('/api/state')).json();
-  files = st.files; truth = st.truth;
-  if (!files.length) { $('#hint').textContent = 'No photos yet. Put your test shots in the bench\\photos folder, then reload this page.'; return; }
+  all = st.files; truth = st.truth;
+  if (!all.length) { $('#hint').textContent = 'No photos yet. Put your test shots (or their zip files) in the bench\\photos folder, then reload this page.'; return; }
+  const groups = [...new Set(all.map(folderOf))], sel = $('#folder');
+  if (groups.length > 1 || groups[0] !== '') {
+    for (const [v, t] of [...groups.map((g) => [g, g ? 'Folder: ' + g : 'Loose photos']), ['*', 'All folders']]) sel.add(new Option(t, v));
+    sel.value = groups.find((g) => all.some((f) => folderOf(f) === g && !(f in truth))) ?? groups[0];
+    sel.hidden = false;
+    sel.onchange = () => { pick(sel.value); sel.blur(); };
+  }
+  pick(sel.hidden ? '*' : sel.value);
+}
+function folderOf(f) { const k = f.lastIndexOf('/'); return k < 0 ? '' : f.slice(0, k); }
+function pick(g) {
+  files = g === '*' ? all : all.filter((f) => folderOf(f) === g);
   i = files.findIndex((f) => !(f in truth)); if (i < 0) i = 0;
   open(i);
 }
@@ -125,7 +139,7 @@ async function save(corners) {
 async function next() {
   if (pts.length && pts.length < 4) { $('#hint').textContent = 'Place all 4 corners first (or Clear)'; return; }
   if (pts.length === 4 && !(await save(ordered(pts).map((p) => [+p[0].toFixed(2), +p[1].toFixed(2)])))) return;
-  if (i < files.length - 1) open(i + 1); else { updateProg(); $('#hint').style.display = ''; $('#hint').textContent = 'All done. You can close this tab and run compare.bat.'; }
+  if (i < files.length - 1) open(i + 1); else { updateProg(); $('#hint').style.display = ''; $('#hint').textContent = ($('#folder').hidden ? 'All done.' : 'This folder is done.') + ' You can close this tab and run 2-compare.bat.'; }
 }
 $('#next').onclick = next;
 $('#prev').onclick = () => open(i - 1);
